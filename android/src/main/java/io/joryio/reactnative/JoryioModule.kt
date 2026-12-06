@@ -67,6 +67,11 @@ class JoryioModule(private val reactContext: ReactApplicationContext) :
             config.optBoolean("allowHtmlJsInAppMessages")?.let {
                 joryioConfig = joryioConfig.copy(allowHtmlJsInAppMessages = it)
             }
+            // Author scripts in messages marked customCode - also off unless
+            // the app opts in, and only with allowHtmlJsInAppMessages.
+            config.optBoolean("allowCustomScriptsInAppMessages")?.let {
+                joryioConfig = joryioConfig.copy(allowCustomScriptsInAppMessages = it)
+            }
             // Sent by the JS layer on EVERY initialize(): native holds in-app
             // messages until JS has had its chance to subscribe, so the first
             // sync can no longer draw natively the message an onInAppMessage
@@ -970,6 +975,37 @@ class JoryioModule(private val reactContext: ReactApplicationContext) :
         }
     }
 
+    /**
+     * A game block in a placement item the app draws itself (BACKLOG D586):
+     * the native item's playGame (its delivery token), the server's draw as a
+     * JSON string; never rejects. An item the bridge never handed out answers
+     * `unavailable`.
+     */
+    @ReactMethod
+    fun playPlacementGame(placementKey: String?, itemId: String?, gameId: String?, playId: String?, promise: Promise) {
+        val item = lastPlacements[placementKey ?: ""]?.items?.firstOrNull { it.id == itemId }
+        if (item == null) {
+            promise.resolve("{\"ok\":false,\"reason\":\"unavailable\"}")
+            return
+        }
+        item.playGame(gameId, playId) { json -> promise.resolve(json) }
+    }
+
+    /**
+     * What the app's own placement renderer can draw (BACKLOG D586), from
+     * `getPlacements(keys, { capabilities })` / `onPlacementsUpdated`. Empty
+     * means NOT DECLARED (null), as for in-app messages; the native
+     * `setPlacementCapabilities` takes the rest.
+     */
+    @ReactMethod
+    fun setPlacementCapabilities(capabilities: ReadableArray?) {
+        val declared = capabilities?.let { arr ->
+            (0 until arr.size()).mapNotNull { i -> if (arr.getType(i) == ReadableType.String) arr.getString(i) else null }
+                .filter { it.isNotEmpty() }
+        }?.takeIf { it.isNotEmpty() }
+        Joryio.whenReady { sdk -> sdk.setPlacementCapabilities(declared) }
+    }
+
     // ── Content cards (docs/PLACEMENTS_PLAN.md section 11, D444 Phase 3) ──
     // The native SDK does the work - fetching, caching, the rate limit, the
     // anonymous visitor's device state, reporting, the identity guard. The
@@ -1184,6 +1220,9 @@ class JoryioModule(private val reactContext: ReactApplicationContext) :
                         putString("kind", "html")
                         putString("html", content.html)
                         putString("css", content.css)
+                        // The server marked it as holding custom code (served
+                        // only to an app that declared content.script).
+                        if (content.customCode) putBoolean("customCode", true)
                         // The resolved width cap (modal / slideup only); the
                         // host draws the message, so it needs the number.
                         campaign.maxWidth?.let { putInt("maxWidth", it) }
@@ -1275,6 +1314,22 @@ class JoryioModule(private val reactContext: ReactApplicationContext) :
         }
         Joryio.whenReady { sdk ->
             sdk.submitInAppForm(campaignId, values.toProps()) { json -> promise.resolve(json) }
+        }
+    }
+
+    /**
+     * A game block inside an HTML message the app rendered itself (BACKLOG
+     * D586): the server's draw as a JSON string; never rejects. Mirrors
+     * sdk-android `Joryio.playInAppGame`.
+     */
+    @ReactMethod
+    fun playInAppGame(campaignId: String?, gameId: String?, playId: String?, promise: Promise) {
+        if (!present("playInAppGame", "campaignId", campaignId) || !present("playInAppGame", "gameId", gameId) || !present("playInAppGame", "playId", playId)) {
+            promise.resolve("{\"ok\":false,\"reason\":\"unavailable\"}")
+            return
+        }
+        Joryio.whenReady { sdk ->
+            sdk.playInAppGame(campaignId, gameId, playId) { json -> promise.resolve(json) }
         }
     }
 

@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.5.0 - 2026-12-06
+
+Uses the iOS and Android SDKs 1.5.0.
+
+### Added
+
+- **Countdown blocks** in in-app messages and `<JoryioPlacement>` items that the native SDKs draw (with `allowHtmlJsInAppMessages`). For a countdown that starts on first view, the native SDK keeps the first-seen time in the app's own storage (at most 200 blocks). A message your own `onInAppMessage` handler renders shows the block only if your renderer runs its script; otherwise the message shows without it. Older SDK versions show the message without the block.
+- **Game blocks** in in-app messages, journey in-app steps and placement items. Messages and `<JoryioPlacement>` items the native SDKs draw play them on their own (with `allowHtmlJsInAppMessages`). For your own renderer: `Joryio.playInAppGame(campaignId, gameId, playId)` resolves with the server's draw `{ ok, prizeId, segment, win, code? }` and never throws; declare `content.game` in `onInAppMessage(callback, { capabilities })` so the server serves you messages with games. For placement items you draw yourself: `item.playGame(gameId, playId)`, and a new options argument on `getPlacements(keys, options)` and `onPlacementsUpdated(callback, options)` - `{ capabilities: ['content.native', 'placements.game'] }` says your placement UI plays games; leave the option out to keep the native views' own answer.
+- **Embeds and custom code**: embeds from YouTube, Vimeo, Wistia, Loom, Spotify and Google Maps play in the native message and placement views. New config option `allowCustomScriptsInAppMessages` (default `false`, needs `allowHtmlJsInAppMessages`): the native SDKs then run the scripts of a message or placement item saved with custom code. `onInAppMessage(callback, { capabilities })` accepts `content.embed` and `content.script`, and `getPlacements` / `onPlacementsUpdated` accept `placements.script`, for your own renderer; `InAppMessage.content.customCode` and `PlacementContent.customCode` tell you which carry custom code.
+- `<JoryioPlacementVisibility item={item}>`: viewability for a placement item your app draws itself from `getPlacements`. Wrap the view that shows the item; the native SDK measures it with the rule `<JoryioPlacement>` uses - at least half on screen for one second, app in the foreground - and calls the item's `markDisplayed()` once. `placement={placement}` reports a held-out person's empty spot. New native view `JoryioPlacementVisibilityView` on both platforms (autolinked).
+
+### Fixed (from the native SDKs)
+
+- Android: `identify()` of a different user re-registers the push token under them, so the previous user's pushes stop arriving on the device; attribute calls from the bridge's thread can no longer break the in-app sync.
+- iOS: a video in an in-app HTML message or placement item plays inside the message on iPhone instead of jumping to full screen; sound still needs a tap.
+
 ## 1.4.0 - 2026-11-18
 
 Fixed (1.4.0-beta.16), inherited from the native SDKs (iOS and Android 1.4.0-beta.16): an event tracked just before `optOut()` is handled the same way every time - dropped, unless a request carrying it had already started when `optOut()` was called (found testing beta.15 on the demo apps, where it was sometimes dropped and sometimes sent). The bridge already handed `track()` and `optOut()` to native in call order in every phase of `initialize()` and dropped what it still held; a new test pins that for each phase and timing. Nothing changes in the bridge. No wire changes.

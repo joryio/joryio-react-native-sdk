@@ -1,6 +1,6 @@
 {
   "name": "@joryio/react-native-sdk",
-  "version": "1.4.0-beta.16",
+  "version": "1.5.0-beta.1",
   "description": "Joryio SDK for React Native - bridges native iOS and Android SDKs",
   "main": "lib/index.js",
   "types": "lib/index.d.ts",
@@ -63,6 +63,6 @@
     "typescript": "^5.0.0"
   },
   "overrides": {
-    "minimatch@9.0.3": "9.0.9"
+    "minimatch@>=7.4.0 <11.0.8": "^11.0.10"
   }
 }

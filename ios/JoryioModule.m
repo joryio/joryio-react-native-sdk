@@ -89,6 +89,11 @@ RCT_EXTERN_METHOD(submitInAppForm:(NSString *)campaignId
                   values:(NSDictionary *)values
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject)
+RCT_EXTERN_METHOD(playInAppGame:(NSString *)campaignId
+                  gameId:(NSString *)gameId
+                  playId:(NSString *)playId
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(trackInAppImpression:(NSString *)campaignId
                   action:(NSString *)action
                   elementId:(NSString *)elementId)
@@ -114,6 +119,15 @@ RCT_EXTERN_METHOD(markPlacement:(NSString *)placementKey
                   itemId:(NSString *)itemId
                   action:(NSString *)action
                   elementId:(NSString *)elementId)
+
+RCT_EXTERN_METHOD(playPlacementGame:(NSString *)placementKey
+                  itemId:(NSString *)itemId
+                  gameId:(NSString *)gameId
+                  playId:(NSString *)playId
+                  resolve:(RCTPromiseResolveBlock)resolve
+                  reject:(RCTPromiseRejectBlock)reject)
+
+RCT_EXTERN_METHOD(setPlacementCapabilities:(NSArray *)capabilities)
 
 RCT_EXTERN_METHOD(getCards:(NSString *)cursor
                   resolver:(RCTPromiseResolveBlock)resolve

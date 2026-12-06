@@ -12,7 +12,7 @@ const { JoryioModule } = NativeModules;
  * `X-Joryio-SDK-Wrapper: react-native` (D427), so the dashboard shows the
  * version of THIS package, the one the app upgrades.
  */
-export const SDK_VERSION = '1.4.0-beta.16';
+export const SDK_VERSION = '1.5.0-beta.1';
 
 /**
  * Mirrors the backend's SUBSCRIPTION_CHANNELS and the web SDK. Five, including
@@ -130,6 +130,24 @@ export interface JoryioConfig {
    * display, because they are data your app renders with its own components.
    */
   allowHtmlJsInAppMessages?: boolean;
+
+  /**
+   * Let author scripts run in HTML in-app messages the native SDKs draw.
+   * Off by default, and effective only together with
+   * `allowHtmlJsInAppMessages`. Both switches must be on - this one in the
+   * app, and "Allow custom code in in-app messages" in the workspace - before
+   * a message the server marked as holding custom code (`customCode`) is
+   * served to this app: its scripts then run, it may use the network
+   * (`connect-src https:`) and embed frames from any https origin, and the
+   * bridge keeps working. Messages without custom code are unaffected. The
+   * SDK then reports `content.script` to the server.
+   *
+   * Also required for messages your own renderer draws
+   * ({@link JoryioSDK.onInAppMessage}): declare `content.script` in its
+   * `capabilities` if your web view runs them, and keep this switch (and
+   * `allowHtmlJsInAppMessages`) on - the declaration alone never sends it.
+   */
+  allowCustomScriptsInAppMessages?: boolean;
 
   /**
    * Your app draws in-app messages itself ({@link JoryioSDK.onInAppMessage})
@@ -271,6 +289,13 @@ export type InAppMessage = InAppMessageBase &
         html: string;
         css: string;
         /**
+         * The server marked this message as holding custom code (scripts,
+         * `on*` handlers, `javascript:` links, frames outside the embed
+         * list). Sent only to an app that declared `content.script`, with
+         * both switches on (see `allowCustomScriptsInAppMessages`).
+         */
+        customCode?: boolean;
+        /**
          * Widest the message may be, in points/dp, for `modal` and `slideup`
          * (absent otherwise). Your renderer gives the web view
          * min(maxWidth, screen width - your margins) BEFORE the content lays
@@ -372,6 +397,27 @@ export interface InAppFormResult {
    * 'form_changed' | 'form_token_used'.
    */
   reason?: string;
+}
+
+/** The server's draw for a game block in an HTML in-app message (BACKLOG D586). */
+export interface InAppGameResult {
+  ok: boolean;
+  playId?: string;
+  prizeId?: string;
+  /** The prize's index: the segment the wheel stops on. */
+  segment?: number;
+  win?: boolean;
+  /** The coupon code to show (a won coupon prize). */
+  code?: string;
+  /** The person had already played: the same prize as then. */
+  alreadyPlayed?: boolean;
+  /**
+   * Why there is no prize: 'sold_out' | 'play_id_taken' | 'not_available' |
+   * 'expired' | 'busy' | 'invalid' from the server; 'network' |
+   * 'unavailable' on the device.
+   */
+  reason?: string;
+  message?: string;
 }
 
 /**
@@ -678,6 +724,15 @@ export interface PlacementContent {
   closeButton?: boolean;
   html?: string;
   css?: string;
+  /**
+   * The server marked this HTML item as custom code (BACKLOG D590). Served
+   * only to a placements request saying `placements.script`, which is sent
+   * only with `allowHtmlJsInAppMessages` AND `allowCustomScriptsInAppMessages`
+   * on - on every SDK - and then for the native `<JoryioPlacement>` view, or
+   * for your renderer when it also declared `placements.script` (and runs the
+   * item's scripts itself). A declared list alone never sends it.
+   */
+  customCode?: boolean;
 }
 
 /** A product card of a recommendation placement item (D444 Phase 2b). Same names on all five SDKs. */
@@ -704,6 +759,39 @@ export interface PlacementItem {
   markDisplayed(): void;
   markClicked(elementId?: string): void;
   markDismissed(): void;
+  /**
+   * Play a game block (`[data-jry-game]`) in this HTML item when you draw it
+   * yourself (BACKLOG D586). The SERVER draws the prize: the native SDK posts
+   * the delivery token it was served with the item, as `<JoryioPlacement>`
+   * does. `playId` is your id for this play (8-64 of letters, digits, `-`,
+   * `_`, one per drawn item): a retry with the same one answers the same
+   * prize. Never throws: a failure is `ok: false`. Declare
+   * `placements.game` (`getPlacements(keys, { capabilities })`) or no game
+   * item is served to you.
+   */
+  playGame(gameId: string, playId: string): Promise<InAppGameResult>;
+}
+
+/**
+ * What YOUR placement renderer can draw, for items you draw yourself
+ * (BACKLOG D586): add `placements.game` only when it plays game blocks
+ * through `item.playGame`; `['content.native']` alone says it does not.
+ * Omitted (or empty): not declared - the native SDK describes its own
+ * `<JoryioPlacement>` view, which plays games whenever
+ * `allowHtmlJsInAppMessages` is on. One answer for the whole app (one
+ * placements request serves every spot), so `<JoryioPlacement>` follows it
+ * too; a game item is HTML, so `placements.game` is sent only with
+ * `allowHtmlJsInAppMessages` on.
+ */
+export interface PlacementOptions {
+  /**
+   * Add `placements.script` (BACKLOG D590) only when your renderer runs the
+   * scripts of an item marked `customCode` itself; without it no such item
+   * is served to you. It is sent only with `allowHtmlJsInAppMessages` AND
+   * `allowCustomScriptsInAppMessages` on: declaring it does not turn custom
+   * code on by itself.
+   */
+  capabilities?: Array<'content.native' | 'placements.game' | 'placements.script'>;
 }
 
 export interface Placement {
@@ -732,6 +820,21 @@ function toProducts(raw: unknown): PlacementProduct[] {
       imageUrl: str(p.imageUrl),
       url: str(p.url),
     }));
+}
+
+/** A placement item's game play through the native SDK (its delivery token); never rejects. */
+async function playPlacementGame(key: string, itemId: string, gameId: string, playId: string): Promise<InAppGameResult> {
+  const failed: InAppGameResult = { ok: false, reason: 'unavailable' };
+  if (typeof gameId !== 'string' || !gameId || typeof playId !== 'string' || !playId) return failed;
+  if (typeof JoryioModule?.playPlacementGame !== 'function') return failed;
+  try {
+    const raw = await JoryioModule.playPlacementGame(key, itemId, gameId, playId);
+    // Android answers a JSON string, iOS an object; both mean the same thing.
+    const r = typeof raw === 'string' ? (JSON.parse(raw) as InAppGameResult) : (raw as InAppGameResult);
+    return r && typeof r === 'object' ? r : failed;
+  } catch {
+    return { ok: false, reason: 'network' };
+  }
 }
 
 /** Native JSON (Placement.toJson on iOS / Android) -> objects whose mark* calls go back to native. */
@@ -764,6 +867,7 @@ function toPlacements(json: unknown): Record<string, Placement> {
         markDisplayed: () => mark(key, String(i.id), 'displayed'),
         markClicked: (elementId?: string) => mark(key, String(i.id), 'clicked', elementId),
         markDismissed: () => mark(key, String(i.id), 'dismissed'),
+        playGame: (gameId: string, playId: string) => playPlacementGame(key, String(i.id), gameId, playId),
       })),
       markDisplayed: () => mark(key, null, 'control'),
     };
@@ -884,6 +988,59 @@ export function JoryioPlacement(props: JoryioPlacementProps): any {
     onPlacementDeepLink: (e: any) => {
       const url = e?.nativeEvent?.url;
       if (isAppDeepLink(url)) props.onDeepLink?.(url);
+    },
+  });
+}
+
+export interface JoryioPlacementVisibilityProps {
+  /** The item your view shows: `item.markDisplayed()` once it was viewable. */
+  item?: PlacementItem | null;
+  /** Or, for a held-out person (`placement.isControl`), the placement whose empty spot this is. */
+  placement?: Placement | null;
+  style?: unknown;
+  children?: unknown;
+}
+
+let nativeVisibilityView: any = null;
+/** Targets already reported: once per item object (a new answer brings new objects). */
+const reportedVisibility = new WeakSet<object>();
+
+/**
+ * Viewability for a placement item you draw yourself from `getPlacements`:
+ * wrap the view that shows it, and `item.markDisplayed()` is called once at
+ * least half of it was on screen for one second, with the app in the
+ * foreground.
+ *
+ * ```tsx
+ * <JoryioPlacementVisibility item={item}>
+ *   <HeroCard item={item} />
+ * </JoryioPlacementVisibility>
+ * ```
+ *
+ * The native SDK measures it (JoryioPlacementVisibility on iOS and Android,
+ * the rule its PlacementView applies), so the count matches
+ * `<JoryioPlacement>`'s. The same name on every Joryio SDK
+ * (`trackPlacementVisibility` on the web). Pass `placement` instead of `item`
+ * for a held-out person's empty spot.
+ */
+export function JoryioPlacementVisibility(props: JoryioPlacementVisibilityProps): any {
+  if (!nativeVisibilityView) {
+    const requireNative = (ReactNative as any).requireNativeComponent;
+    if (typeof requireNative !== 'function') return null;
+    nativeVisibilityView = requireNative('JoryioPlacementVisibilityView');
+  }
+  const target: PlacementItem | Placement | null = props.item || props.placement || null;
+  // A new item in the same view is a new display: the native view starts again when this changes.
+  const trackKey = props.item ? `item:${props.item.id}` : props.placement ? `control:${props.placement.placementKey}` : '';
+  return React.createElement(nativeVisibilityView, {
+    trackKey,
+    style: props.style,
+    collapsable: false,
+    children: props.children,
+    onPlacementViewable: () => {
+      if (!target || reportedVisibility.has(target)) return;
+      reportedVisibility.add(target);
+      target.markDisplayed();
     },
   });
 }
@@ -2412,6 +2569,16 @@ class JoryioSDK {
    * `content.html`, and one without it should not. Omitting the option keeps the
    * previous behaviour, where the value came from a native config flag
    * describing the native SDK's own views, which never run here.
+   * Add `content.game` only when your HTML renderer plays game blocks through
+   * `Joryio.playInAppGame`: the server serves a message with a game block
+   * only to devices that declare it.
+   * Add `content.embed` when your web view lets the embed allow-list play
+   * (YouTube, Vimeo, Wistia, Loom, Spotify, Google Maps frames), and
+   * `content.script` only when it runs author scripts: a message marked
+   * `customCode` is served only to devices that declare `content.script`
+   * (and only while the workspace allows custom code). `content.script` is
+   * sent only with `allowHtmlJsInAppMessages` and
+   * `allowCustomScriptsInAppMessages` on: declaring it alone is not enough.
    *
    * @example
    * ```ts
@@ -2457,7 +2624,7 @@ class JoryioSDK {
    */
   onInAppMessage(
     callback: (message: InAppMessage) => unknown,
-    options?: { capabilities?: Array<'content.native' | 'content.html'> },
+    options?: { capabilities?: Array<'content.native' | 'content.html' | 'content.game' | 'content.embed' | 'content.script'> },
   ): () => void {
     if (typeof callback !== 'function') {
       warn('onInAppMessage() needs a callback function; ignored.');
@@ -2574,6 +2741,28 @@ class JoryioSDK {
       const raw = await JoryioModule.submitInAppForm(campaignId, fields);
       // Android answers a JSON string, iOS an object; both mean the same thing.
       return typeof raw === 'string' ? (JSON.parse(raw) as InAppFormResult) : raw;
+    });
+  }
+
+  /**
+   * Play a game block (`[data-jry-game]`) inside an HTML in-app message
+   * your app renders itself (BACKLOG D586). The SERVER draws the prize: the
+   * native SDK posts the delivery token it was served with the message.
+   * `playId` is your id for this play (8-64 of letters, digits, `-`, `_`,
+   * one per displayed message): a retry with the same one answers the same
+   * prize. Resolves with `{ ok, prizeId, segment, win, code? }` - put
+   * `segment` / `win` / `code` onto the message the way the SDK's own
+   * renderer does - and never throws: a failure is `ok: false`.
+   */
+  async playInAppGame(campaignId: string, gameId: string, playId: string): Promise<InAppGameResult> {
+    const failed: InAppGameResult = { ok: false, reason: 'unavailable' };
+    if (!requireString('playInAppGame', 'campaignId', campaignId)) return failed;
+    if (!requireString('playInAppGame', 'gameId', gameId)) return failed;
+    if (!requireString('playInAppGame', 'playId', playId)) return failed;
+    return this._query<InAppGameResult>('playInAppGame', failed, async () => {
+      const raw = await JoryioModule.playInAppGame(campaignId, gameId, playId);
+      // Android answers a JSON string, iOS an object; both mean the same thing.
+      return typeof raw === 'string' ? (JSON.parse(raw) as InAppGameResult) : raw;
     });
   }
 
@@ -2798,12 +2987,24 @@ class JoryioSDK {
    * and `placement.markDisplayed()` for a held-out person's empty spot.
    * Waits for initialize(); resolves `{}` without the native module.
    */
-  getPlacements(placementKeys: string[]): Promise<Record<string, Placement>> {
+  getPlacements(placementKeys: string[], options?: PlacementOptions): Promise<Record<string, Placement>> {
     const keys = Array.isArray(placementKeys) ? placementKeys.filter((k) => typeof k === 'string') : [];
+    this._declarePlacementCapabilities(options);
     // A read: waits for initialize() like the other queries.
     return this._query<string>('getPlacements', '{}', () => {
       return JoryioModule.getPlacements(keys);
     }).then(toPlacements);
+  }
+
+  /**
+   * `options.capabilities` (BACKLOG D586), when given: what YOUR placement
+   * renderer can draw, handed to the native `setPlacementCapabilities`
+   * before the request. Kept until declared again; omitted leaves it as is.
+   */
+  private _declarePlacementCapabilities(options?: PlacementOptions): void {
+    if (!options || !('capabilities' in options)) return;
+    const declared = normalizeCapabilities(options.capabilities);
+    this._dispatch(() => JoryioModule.setPlacementCapabilities?.(declared));
   }
 
   /** Ask the server again (all placements on screen when no keys). At most once per key per PLACEMENT_MIN_REFRESH_SECONDS. */
@@ -2818,8 +3019,9 @@ class JoryioSDK {
    * refreshPlacements() on a `jry_sync: "placements"` data message; the
    * native SDKs handle it themselves otherwise.
    */
-  onPlacementsUpdated(callback: (placements: Record<string, Placement>) => unknown): JoryioSubscription {
+  onPlacementsUpdated(callback: (placements: Record<string, Placement>) => unknown, options?: PlacementOptions): JoryioSubscription {
     if (typeof callback !== 'function' || !isModuleAvailable || !emitter) return joryioSubscription(() => {});
+    this._declarePlacementCapabilities(options);
     const subscription = emitter.addListener('JoryioPlacementsUpdated', (e: any) => {
       try {
         callback(toPlacements(e?.json));

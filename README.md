@@ -274,6 +274,8 @@ Report `'dismissed'` whenever the message leaves the screen, including after a c
 
 A form inside an HTML message you render yourself is submitted with `submitInAppForm(campaignId, values)`, which resolves `{ ok, message?, redirect?, errors? }` and never rejects.
 
+A game block (`[data-jry-game]`: spin the wheel, scratch card, pick a gift, mystery discount) in an HTML message you render yourself is played with `playInAppGame(campaignId, gameId, playId)`: the server draws the prize and resolves `{ ok, prizeId, segment, win, code? }` - `segment` is the wheel segment to stop on. Use one `playId` per displayed message (8-64 letters, digits, `-` or `_`), so a retry is the same play. It never rejects.
+
 Native button actions are `dismiss`, `url` (open `url` in the browser), `deep_link` (route to `url` inside your app) and `request_push_permission` - a push primer's "yes" button: close the message and call `Joryio.requestPushPermission()`.
 
 Since 1.3.2: subscribe before `initialize()` has completed (at module scope, or in an effect that runs at start-up) and no message is ever drawn natively, not even the first: the SDK holds in-app messages until `initialize()` has completed and your subscription has reached native. If you subscribe later - on a screen that mounts after `initialize()` - pass `holdInAppMessagesForHandler: true` to `initialize()`, and messages ready before you subscribe are held for your listener (`disableInAppMessages()` instead lets the native SDK draw them).
@@ -395,7 +397,7 @@ With SDK authentication on, a request that carries a user id must carry a JWT yo
 | Identity | `identify(userId)`, `addAlias(aliasLabel, aliasName)`, `reset()`, `getUserId()`, `getAnonymousId()`, `getSessionId()` |
 | Attributes | `setAttributes(attributes)`, `setAttribute(key, value)`, `incrementAttribute(key, by?)`, `unsetAttribute(key)` |
 | Push | `registerPushToken(token)`, `unregisterPush()`, `isPushEnabled()`, `getPushPermissionStatus()`, `requestPushPermission()`, `reportPushDelivered(trackingId)`, `trackPushClick(trackingId)` |
-| In-app | `onInAppMessage(callback, options?)`, `enableInAppMessages(capabilities?)`, `disableInAppMessages()`, `trackInAppImpression(campaignId, action, elementId?)`, `submitInAppForm(campaignId, values)`, `syncInAppCampaigns()`, `resetDisplayedCampaigns()` |
+| In-app | `onInAppMessage(callback, options?)`, `enableInAppMessages(capabilities?)`, `disableInAppMessages()`, `trackInAppImpression(campaignId, action, elementId?)`, `submitInAppForm(campaignId, values)`, `playInAppGame(campaignId, gameId, playId)`, `syncInAppCampaigns()`, `resetDisplayedCampaigns()` |
 | Consent | `optOut()`, `optIn()`, `isUserOptedOut()`, `getTrackingConsent()`, `updateConsent(consent)`, `wipeData()` |
 | Subscriptions | `setSubscription(channel, status)`, `addToSubscriptionGroup(groupId, channel)`, `removeFromSubscriptionGroup(groupId, channel)` |
 | SDK authentication | `setSdkAuthenticationToken(token)`, `onSdkAuthenticationError(callback)` |

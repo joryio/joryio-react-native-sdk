@@ -184,6 +184,9 @@ class JoryioModule: RCTEventEmitter {
     // it; without this arm the same JS config silently did nothing on iOS and
     // an app that opted in still had every HTML campaign skipped.
     let allowHtmlJsInAppMessages = config["allowHtmlJsInAppMessages"] as? Bool ?? false
+    // Author scripts in messages marked customCode (only with HTML on). Passed
+    // on BOTH InAppConfig constructions below.
+    let allowCustomScriptsInAppMessages = config["allowCustomScriptsInAppMessages"] as? Bool ?? false
     // Sent by the JS layer on EVERY initialize(): native holds in-app messages
     // until JS has had its chance to subscribe, so the first sync can no
     // longer draw natively the message an onInAppMessage app meant to draw
@@ -229,7 +232,8 @@ class JoryioModule: RCTEventEmitter {
         requestPushPermissionAtLaunch: requestPushPermissionAtLaunch,
         inApp: InAppConfig(
           allowHtmlJsInAppMessages: allowHtmlJsInAppMessages,
-          holdInAppMessagesForHandler: holdInAppMessagesForHandler
+          holdInAppMessagesForHandler: holdInAppMessagesForHandler,
+          allowCustomScriptsInAppMessages: allowCustomScriptsInAppMessages
         ),
         requestTimeout: requestTimeout,
         enableSdkAuthentication: enableSdkAuthentication,
@@ -253,7 +257,8 @@ class JoryioModule: RCTEventEmitter {
         requestPushPermissionAtLaunch: requestPushPermissionAtLaunch,
         inApp: InAppConfig(
           allowHtmlJsInAppMessages: allowHtmlJsInAppMessages,
-          holdInAppMessagesForHandler: holdInAppMessagesForHandler
+          holdInAppMessagesForHandler: holdInAppMessagesForHandler,
+          allowCustomScriptsInAppMessages: allowCustomScriptsInAppMessages
         ),
         requestTimeout: requestTimeout,
         enableSdkAuthentication: enableSdkAuthentication,
@@ -837,6 +842,9 @@ class JoryioModule: RCTEventEmitter {
         params["kind"] = "html"
         params["html"] = html
         params["css"] = css
+        // The server marked it as holding custom code (served only to an app
+        // that declared content.script).
+        if campaign.customCode { params["customCode"] = true }
         // The resolved width cap (modal / slideup only); the host draws the
         // message, so it needs the number.
         if let maxWidth = campaign.maxWidth { params["maxWidth"] = maxWidth }
@@ -937,6 +945,36 @@ class JoryioModule: RCTEventEmitter {
       if let why = r.reason { out["reason"] = why }
       resolve(out)
     }
+  }
+
+  /// A game block inside an HTML message the app rendered itself (BACKLOG
+  /// D586): the server's draw - never rejects, a failure is `ok: false`.
+  /// Mirrors sdk-ios `Joryio.playInAppGame`.
+  @objc func playInAppGame(_ campaignId: String?, gameId: String?, playId: String?, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    guard present("playInAppGame", "campaignId", campaignId), let campaignId,
+          present("playInAppGame", "gameId", gameId), let gameId,
+          present("playInAppGame", "playId", playId), let playId else {
+      resolve(["ok": false, "reason": "unavailable"])
+      return
+    }
+    Task {
+      let r = await Joryio.shared.playInAppGame(campaignId: campaignId, gameId: gameId, playId: playId)
+      resolve(Self.gameResult(r))
+    }
+  }
+
+  /// A game play's answer as the object JS reads (the same keys as Android's JSON).
+  private static func gameResult(_ r: InAppGamePlayResponse) -> [String: Any] {
+    var out: [String: Any] = ["ok": r.ok]
+    if let v = r.playId { out["playId"] = v }
+    if let v = r.prizeId { out["prizeId"] = v }
+    if let v = r.segment { out["segment"] = v }
+    if let v = r.win { out["win"] = v }
+    if let v = r.code { out["code"] = v }
+    if let v = r.alreadyPlayed { out["alreadyPlayed"] = v }
+    if let v = r.reason { out["reason"] = v }
+    if let v = r.message { out["message"] = v }
+    return out
   }
 
   // MARK: - SDK Authentication
@@ -1115,6 +1153,31 @@ class JoryioModule: RCTEventEmitter {
     case "dismissed": item.markDismissed()
     default: break
     }
+  }
+
+  /// A game block in a placement item the app draws itself (BACKLOG D586): the native
+  /// item's playGame (its delivery token); never rejects. An item the bridge never handed
+  /// out answers `unavailable`.
+  @objc func playPlacementGame(_ placementKey: String?, itemId: String?, gameId: String?, playId: String?, resolve: @escaping RCTPromiseResolveBlock, reject: @escaping RCTPromiseRejectBlock) {
+    placementsLock.lock()
+    let placement = placementKey.flatMap { lastPlacements[$0] }
+    placementsLock.unlock()
+    guard let item = placement?.items.first(where: { $0.id == itemId }), let gameId, let playId else {
+      resolve(["ok": false, "reason": "unavailable"])
+      return
+    }
+    Task {
+      let r = await item.playGame(gameId: gameId, playId: playId)
+      resolve(Self.gameResult(r))
+    }
+  }
+
+  /// What the app's own placement renderer can draw (BACKLOG D586), from
+  /// `getPlacements(keys, { capabilities })` / `onPlacementsUpdated`. Empty means
+  /// NOT DECLARED (nil), as for in-app messages.
+  @objc func setPlacementCapabilities(_ capabilities: NSArray?) {
+    let declared = (capabilities as? [Any])?.compactMap { $0 as? String }.filter { !$0.isEmpty }
+    Joryio.shared.setPlacementCapabilities((declared?.isEmpty ?? true) ? nil : declared)
   }
 
   // MARK: - Content cards (docs/PLACEMENTS_PLAN.md section 11, D444 Phase 3)
