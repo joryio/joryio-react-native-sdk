@@ -20,7 +20,7 @@ Every call forwards to the native SDK, so batching, offline queueing, retries an
 ## Requirements
 
 - React Native 0.75 or newer (on iOS the native SDK is linked as a Swift package through React Native's `spm_dependency`, added in 0.75); with Expo, SDK 52 or newer. Old and New Architecture both work; on the New Architecture the module runs through React Native's interop layer for legacy modules, which is on by default
-- iOS 14.0+
+- iOS 14.0+ at runtime; building with Xcode 27 needs a deployment target of 15.0 (below)
 - Android 6.0 (API level 23)+
 - A Joryio workspace with an **iOS app** and an **Android app**, each with its own SDK key (`jry_sdk_ios_...`, `jry_sdk_android_...`) from **Settings → Apps** in the dashboard
 
@@ -38,13 +38,29 @@ The package is autolinked on both platforms. Do not also register `JoryioPackage
 
 The native dependency is the Joryio iOS SDK's **Swift package** (`https://github.com/joryio/joryio-ios-sdk`, products `Joryio` and `JoryioUI`: tracking, identity, push and in-app display), pinned to this package's version. `pod install` adds it to the Pods project through React Native's `spm_dependency`, and Xcode downloads it on the first build, which needs network access to `github.com`. Nothing comes from CocoaPods trunk, which stops accepting new versions on 2 December 2026.
 
-The SDK needs iOS 14.0, while some React Native versions default lower, so raise the platform in `ios/Podfile`:
+The SDK runs on iOS 14.0 and later, but Xcode 27 builds only for iOS 15.0 and later, and React Native 0.75 still defaults to 13.4: the build stops with "the range of supported deployment target versions is 15.0 to 27.2.x" for the app and for every pod set lower. Set 15.0 in `ios/Podfile`:
 
 ```ruby
-platform :ios, [min_ios_version_supported, '14.0'].max
+platform :ios, [min_ios_version_supported, '15.0'].max
 ```
 
-Also raise the app's own deployment target to 14.0 or higher: in Xcode, select the app target, then **General → Minimum Deployments → iOS** (the `IPHONEOS_DEPLOYMENT_TARGET` build setting in `ios/<YourApp>.xcodeproj`). A fresh React Native 0.75 app stays at 13.4 there after the Podfile change, and the linker then warns that the Joryio objects were built for a newer iOS version than the app.
+raise every pod still below it at the end of `post_install`:
+
+```ruby
+post_install do |installer|
+  react_native_post_install(
+    installer,
+    config[:reactNativePath],
+    :mac_catalyst_enabled => false,
+  )
+  # Xcode 27 builds for iOS 15.0 and later only.
+  installer.pods_project.targets.each do |t|
+    t.build_configurations.each { |c| c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.0' if c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'].to_f < 15.0 }
+  end
+end
+```
+
+and set the app's own deployment target to 15.0: in Xcode, select the app target, then **General → Minimum Deployments → iOS** (the `IPHONEOS_DEPLOYMENT_TARGET` build setting in `ios/<YourApp>.xcodeproj`). A fresh React Native 0.75 app stays at 13.4 there after the Podfile change. 15.0 is a floor of the Xcode toolchain, not of the SDK: with an Xcode that still builds for iOS 14, 14.0 is enough.
 
 Then:
 
@@ -60,7 +76,7 @@ Upgrading from a version that used the `Joryio/UI` pod: if you added a `pod 'Jor
 
 Nothing to add. The bridge depends on `io.joryio:joryio-android-ui` from Maven Central, at the same version as this package; React Native projects already list `mavenCentral()` in their repositories.
 
-A **beta** (`npm install @joryio/react-native-sdk@beta`) asks for the Android SDK beta, which is not on Maven Central: download `joryio-android-<version>-maven-repo.zip` from the matching [joryio-android-sdk pre-release](https://github.com/joryio/joryio-android-sdk/releases), unzip it into a folder of its own (the zip has no top-level folder: `unzip joryio-android-<version>-maven-repo.zip -d joryio-android-<version>-maven-repo`), and add that folder by absolute path to the project-level `android/build.gradle`:
+A **beta** - install it by its exact version, `npm install --save-exact @joryio/react-native-sdk@<version>`, so a later install cannot move you to a newer beta through a `^` range - asks for the Android SDK beta, which is not on Maven Central: download `joryio-android-<version>-maven-repo.zip` from the matching [joryio-android-sdk pre-release](https://github.com/joryio/joryio-android-sdk/releases), unzip it into a folder of its own (the zip has no top-level folder: `unzip joryio-android-<version>-maven-repo.zip -d joryio-android-<version>-maven-repo`), and add that folder by absolute path to the project-level `android/build.gradle`:
 
 ```groovy
 allprojects {
@@ -74,12 +90,12 @@ Remove the line when you move to the final release. Full steps, including Expo: 
 
 ### Expo
 
-The SDK is a native module, so it does not run in Expo Go. Use a development build (`npx expo prebuild` or EAS Build) on Expo SDK 52 or newer. Expo's default iOS deployment target can be lower than the 14.0 the SDK needs; raise it with `expo-build-properties` in `app.json`:
+The SDK is a native module, so it does not run in Expo Go. Use a development build (`npx expo prebuild` or EAS Build) on Expo SDK 52 or newer. Expo's default iOS deployment target can be lower than the SDK's 14.0, and Xcode 27 builds only for 15.0 and later; raise it with `expo-build-properties` in `app.json`:
 
 ```json
 {
   "expo": {
-    "plugins": [["expo-build-properties", { "ios": { "deploymentTarget": "14.0" } }]]
+    "plugins": [["expo-build-properties", { "ios": { "deploymentTarget": "15.0" } }]]
   }
 }
 ```

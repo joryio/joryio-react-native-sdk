@@ -1480,7 +1480,9 @@ class JoryioModule(private val reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun getAnonymousId(promise: Promise) {
-        promise.resolve(if (Joryio.isInitialized()) Joryio.getInstance().getAnonymousId() else null)
+        // "" before initialize(), as the iOS bridge answers (Joryio.shared's
+        // guard) - it was null here, one state with two answers (D619).
+        promise.resolve(if (Joryio.isInitialized()) Joryio.getInstance().getAnonymousId() else "")
     }
 
     /**
@@ -1526,7 +1528,8 @@ class JoryioModule(private val reactContext: ReactApplicationContext) :
 
     @ReactMethod
     fun getSessionId(promise: Promise) {
-        promise.resolve(if (Joryio.isInitialized()) Joryio.getInstance().getSessionId() else null)
+        // "" before initialize(), as on the iOS bridge (D619).
+        promise.resolve(if (Joryio.isInitialized()) Joryio.getInstance().getSessionId() else "")
     }
 
     // ─── Teardown (contract item 18) ───────────────────────────────────────

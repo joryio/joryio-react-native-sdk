@@ -11,10 +11,16 @@ Uses the iOS and Android SDKs 1.5.0.
 - **Embeds and custom code**: embeds from YouTube, Vimeo, Wistia, Loom, Spotify and Google Maps play in the native message and placement views. New config option `allowCustomScriptsInAppMessages` (default `false`, needs `allowHtmlJsInAppMessages`): the native SDKs then run the scripts of a message or placement item saved with custom code. `onInAppMessage(callback, { capabilities })` accepts `content.embed` and `content.script`, and `getPlacements` / `onPlacementsUpdated` accept `placements.script`, for your own renderer; `InAppMessage.content.customCode` and `PlacementContent.customCode` tell you which carry custom code.
 - `<JoryioPlacementVisibility item={item}>`: viewability for a placement item your app draws itself from `getPlacements`. Wrap the view that shows the item; the native SDK measures it with the rule `<JoryioPlacement>` uses - at least half on screen for one second, app in the foreground - and calls the item's `markDisplayed()` once. `placement={placement}` reports a held-out person's empty spot. New native view `JoryioPlacementVisibilityView` on both platforms (autolinked).
 
+### Fixed
+
+- Metro no longer prints `warn Package @joryio/react-native-sdk contains invalid configuration: "dependency.platforms.ios.podspecPath" is not allowed` on every start (1.5.0-beta.2). `react-native.config.js` dropped the `ios.podspecPath` key, which the React Native CLI does not accept in a library's config; the CLI finds the package's podspec on its own, so iOS autolinking is unchanged. Nothing changes in your app.
+- On Android, `getAnonymousId()` and `getSessionId()` called before the native SDK has started resolve `''` instead of `null`, as on iOS (1.5.0-beta.2). `getUserId()` still resolves `null`.
+
 ### Fixed (from the native SDKs)
 
 - Android: `identify()` of a different user re-registers the push token under them, so the previous user's pushes stop arriving on the device; attribute calls from the bridge's thread can no longer break the in-app sync.
 - iOS: a video in an in-app HTML message or placement item plays inside the message on iPhone instead of jumping to full screen; sound still needs a tap.
+- Android: after a refused native `initialize()` the native id getters answer empty values and store nothing, as on iOS, and a later valid `initialize()` starts the SDK (1.5.0-beta.2). The bridge already refused a key without the Android prefix before calling native, so a React Native app saw empty values there already.
 
 ## 1.4.0 - 2026-11-18
 
