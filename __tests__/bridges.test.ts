@@ -236,6 +236,19 @@ describe('both bridges and the JS layer', () => {
     expect(SWIFT).toContain('@objc func getTrackingConsent(');
     expect(OBJC).toContain('RCT_EXTERN_METHOD(getTrackingConsent:');
   });
+
+  it('answer the id getters before initialize() as iOS does: "" for the anonymous and session ids, null for the user id (D619)', () => {
+    // The Android bridge resolved null for all three; the iOS bridge forwards
+    // Joryio.shared, whose guard answers "" / nil / "" before the SDK starts.
+    const androidBody = (name: string) =>
+      KT.match(new RegExp(`@ReactMethod\\s+fun ${name}\\(promise: Promise\\) \\{([\\s\\S]*?)\\n    \\}`))?.[1] ?? '';
+    expect(androidBody('getAnonymousId')).toMatch(/Joryio\.isInitialized\(\)\) Joryio\.getInstance\(\)\.getAnonymousId\(\) else ""\)/);
+    expect(androidBody('getSessionId')).toMatch(/Joryio\.isInitialized\(\)\) Joryio\.getInstance\(\)\.getSessionId\(\) else ""\)/);
+    expect(androidBody('getUserId')).toMatch(/Joryio\.isInitialized\(\)\) Joryio\.getInstance\(\)\.getUserId\(\) else null\)/);
+    expect(SWIFT).toContain('resolve(Joryio.shared.getAnonymousId())');
+    expect(SWIFT).toContain('resolve(Joryio.shared.getSessionId())');
+    expect(SWIFT).toContain('resolve(Joryio.shared.getUserId())');
+  });
 });
 
 describe('scan 5: second line of defence in both bridges', () => {

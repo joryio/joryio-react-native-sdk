@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.5.0 - 2026-12-06
+
+Uses the iOS and Android SDKs 1.5.0.
+
+### Added
+
+- **Countdown blocks** in in-app messages and `<JoryioPlacement>` items that the native SDKs draw (with `allowHtmlJsInAppMessages`). For a countdown that starts on first view, the native SDK keeps the first-seen time in the app's own storage (at most 200 blocks). A message your own `onInAppMessage` handler renders shows the block only if your renderer runs its script; otherwise the message shows without it. Older SDK versions show the message without the block.
+- **Game blocks** in in-app messages, journey in-app steps and placement items. Messages and `<JoryioPlacement>` items the native SDKs draw play them on their own (with `allowHtmlJsInAppMessages`). For your own renderer: `Joryio.playInAppGame(campaignId, gameId, playId)` resolves with the server's draw `{ ok, prizeId, segment, win, code? }` and never throws; declare `content.game` in `onInAppMessage(callback, { capabilities })` so the server serves you messages with games. For placement items you draw yourself: `item.playGame(gameId, playId)`, and a new options argument on `getPlacements(keys, options)` and `onPlacementsUpdated(callback, options)` - `{ capabilities: ['content.native', 'placements.game'] }` says your placement UI plays games; leave the option out to keep the native views' own answer.
+- **Embeds and custom code**: embeds from YouTube, Vimeo, Wistia, Loom, Spotify and Google Maps play in the native message and placement views. New config option `allowCustomScriptsInAppMessages` (default `false`, needs `allowHtmlJsInAppMessages`): the native SDKs then run the scripts of a message or placement item saved with custom code. `onInAppMessage(callback, { capabilities })` accepts `content.embed` and `content.script`, and `getPlacements` / `onPlacementsUpdated` accept `placements.script`, for your own renderer; `InAppMessage.content.customCode` and `PlacementContent.customCode` tell you which carry custom code.
+- `<JoryioPlacementVisibility item={item}>`: viewability for a placement item your app draws itself from `getPlacements`. Wrap the view that shows the item; the native SDK measures it with the rule `<JoryioPlacement>` uses - at least half on screen for one second, app in the foreground - and calls the item's `markDisplayed()` once. `placement={placement}` reports a held-out person's empty spot. New native view `JoryioPlacementVisibilityView` on both platforms (autolinked).
+
+### Changed
+
+- The cart and order events the native SDKs build send their lines in one shape, the same from every Joryio sender - `items` (each line `product_id`, `name`, `price`, `quantity`, ...), `product_ids`, `itemCount` (was `item_count`) and `items_truncated` past 50 lines - and `purchase()` sends `coupon_codes` / `coupon_count` instead of `coupon`. Nothing to change in the app; the API is unchanged.
+- A message your own `onInAppMessage` handler renders now carries `backdropDismissible` ("Tapping outside closes it") for `kind: 'html'` as well as for native messages - honour it when you draw a dimmed backdrop.
+
+### Fixed
+
+- Metro no longer prints `warn Package @joryio/react-native-sdk contains invalid configuration: "dependency.platforms.ios.podspecPath" is not allowed` on every start (1.5.0-beta.2). `react-native.config.js` dropped the `ios.podspecPath` key, which the React Native CLI does not accept in a library's config; the CLI finds the package's podspec on its own, so iOS autolinking is unchanged. Nothing changes in your app.
+- On Android, `getAnonymousId()` and `getSessionId()` called before the native SDK has started resolve `''` instead of `null`, as on iOS (1.5.0-beta.2). `getUserId()` still resolves `null`.
+
+### Fixed (from the native SDKs)
+
+- Android: `identify()` of a different user re-registers the push token under them, so the previous user's pushes stop arriving on the device; attribute calls from the bridge's thread can no longer break the in-app sync.
+- iOS: a video in an in-app HTML message or placement item plays inside the message on iPhone instead of jumping to full screen; sound still needs a tap.
+- Android: after a refused native `initialize()` the native id getters answer empty values and store nothing, as on iOS, and a later valid `initialize()` starts the SDK (1.5.0-beta.2). The bridge already refused a key without the Android prefix before calling native, so a React Native app saw empty values there already.
+- Android: a tap on the dimmed backdrop closes a modal or fullscreen message the SDK draws, as on iOS. On both platforms "Tapping outside closes it" now applies to HTML (Drag & drop / HTML) messages too.
+- In-app event triggers honour their property conditions (for example `cart_value` at least 150). Before, they were ignored, so a conditioned message showed on every occurrence of the event.
+
 ## 1.4.0 - 2026-11-18
 
 Fixed (1.4.0-beta.16), inherited from the native SDKs (iOS and Android 1.4.0-beta.16): an event tracked just before `optOut()` is handled the same way every time - dropped, unless a request carrying it had already started when `optOut()` was called (found testing beta.15 on the demo apps, where it was sometimes dropped and sometimes sent). The bridge already handed `track()` and `optOut()` to native in call order in every phase of `initialize()` and dropped what it still held; a new test pins that for each phase and timing. Nothing changes in the bridge. No wire changes.

@@ -199,6 +199,49 @@ describe('placements (React Native): deep links', () => {
     expect(routed).toEqual(['myapp://cart']);
   });
 
+  it('JoryioPlacementVisibility (D500): the native view measures, and the item is marked displayed once', () => {
+    const { JoryioPlacementVisibility } = loadWithView();
+    const item = { id: 'camp-1', markDisplayed: jest.fn() } as any;
+    const el = JoryioPlacementVisibility({ item, children: 'card' });
+    expect(el.type).toBe('JoryioPlacementVisibilityView');
+    expect(el.props).toMatchObject({ trackKey: 'item:camp-1', collapsable: false, children: 'card' });
+    // Nothing until the native rule (half on screen for a second) says so.
+    expect(item.markDisplayed).not.toHaveBeenCalled();
+    el.props.onPlacementViewable({ nativeEvent: { trackKey: 'item:camp-1' } });
+    // Viewable again (a re-render, scrolled back): still once for this item.
+    el.props.onPlacementViewable({ nativeEvent: { trackKey: 'item:camp-1' } });
+    JoryioPlacementVisibility({ item }).props.onPlacementViewable({ nativeEvent: {} });
+    expect(item.markDisplayed).toHaveBeenCalledTimes(1);
+    // A held-out spot reports through its placement; nothing to track: no key, no report.
+    const placement = { placementKey: 'cart_upsell', isControl: true, items: [], markDisplayed: jest.fn() } as any;
+    const spot = JoryioPlacementVisibility({ placement });
+    expect(spot.props.trackKey).toBe('control:cart_upsell');
+    spot.props.onPlacementViewable({ nativeEvent: {} });
+    expect(placement.markDisplayed).toHaveBeenCalledTimes(1);
+    expect(JoryioPlacementVisibility({}).props.trackKey).toBe('');
+  });
+
+  it("a getPlacements item marked through the wrapper reaches native as 'displayed'", async () => {
+    const native = makeNative({ getPlacements: jest.fn().mockResolvedValue(json) });
+    let mod: typeof import('../src') | undefined;
+    jest.isolateModules(() => {
+      jest.doMock('react-native', () => ({
+        NativeModules: { JoryioModule: native },
+        NativeEventEmitter: class { addListener() { return { remove: () => undefined }; } },
+        requireNativeComponent: (name: string) => name,
+      }), { virtual: true });
+      jest.doMock('react', () => ({ useState: (v: unknown) => [v, () => undefined], createElement: (type: unknown, props: any) => ({ type, props }) }));
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      mod = require('../src');
+    });
+    await mod!.default.initialize('jry_sdk_ios_test', 'host');
+    const placements = await mod!.default.getPlacements(['home_hero']);
+    const el = mod!.JoryioPlacementVisibility({ item: placements.home_hero.items[0] });
+    el.props.onPlacementViewable({ nativeEvent: {} });
+    await flush();
+    expect(native.markPlacement).toHaveBeenCalledWith('home_hero', 'camp-1', 'displayed', null);
+  });
+
   it('passes the product cards props to the native PlacementView (defaults: on, no button, 160)', () => {
     const { JoryioPlacement, PLACEMENT_PRODUCT_CARD_WIDTH, placementProductElementId } = loadWithView();
     const plain = JoryioPlacement({ placementKey: 'home_hero' });

@@ -164,3 +164,37 @@ describe('npm pack', () => {
     }
   });
 });
+
+/**
+ * react-native.config.js holds only what the React Native CLI accepts.
+ *
+ * `ios.podspecPath` is not a dependency key the CLI's schema allows (RN 0.75 /
+ * CLI 14 accepts only `scriptPhases` and `configurations`), so every Metro start
+ * printed "contains invalid configuration" (1.5.0-beta.1 demo-app test). The CLI
+ * finds the podspec on its own - the one *.podspec in the package root - so
+ * there must be exactly one there, and it must be published.
+ */
+describe('autolinking config', () => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const config = require(path.join(ROOT, 'react-native.config.js'));
+
+  it('passes only keys the React Native CLI accepts for an iOS dependency', () => {
+    const ios = config.dependency.platforms.ios;
+    expect(ios).not.toBeNull();
+    expect(typeof ios).toBe('object');
+    const allowed = ['scriptPhases', 'configurations'];
+    expect(Object.keys(ios).filter((key) => !allowed.includes(key))).toEqual([]);
+  });
+
+  it('has exactly one podspec in the package root, and publishes it', () => {
+    const podspecs = fs.readdirSync(ROOT).filter((name) => name.endsWith('.podspec'));
+    expect(podspecs).toEqual(['joryio-react-native.podspec']);
+    expect(pkg.files).toContain('joryio-react-native.podspec');
+  });
+
+  it('keeps Android autolinking pointed at the package', () => {
+    const android = config.dependency.platforms.android;
+    expect(android.sourceDir).toBe('android');
+    expect(android.packageInstance).toBe('new JoryioPackage()');
+  });
+});

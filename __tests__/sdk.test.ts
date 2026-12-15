@@ -323,6 +323,31 @@ describe('in-app messages', () => {
     Joryio.onInAppMessage(() => {}, { capabilities: ['content.native'] });
     expect(native.enableInAppMessages.mock.calls).toEqual([[null], [null], [['content.native']]]);
   });
+
+  it('a host renderer that plays game blocks declares content.game, passed to native as is (D586)', async () => {
+    const native = makeNative();
+    const { default: Joryio } = loadSdk(native);
+    await Joryio.initialize('key', 'host');
+    Joryio.onInAppMessage(() => {}, { capabilities: ['content.native', 'content.html', 'content.game'] });
+    expect(native.enableInAppMessages.mock.calls).toEqual([[['content.native', 'content.html', 'content.game']]]);
+  });
+
+  it('a host renderer declares content.embed and content.script by choice, passed to native as is', async () => {
+    const native = makeNative();
+    const { default: Joryio } = loadSdk(native);
+    await Joryio.initialize('key', 'host');
+    Joryio.onInAppMessage(() => {}, { capabilities: ['content.native', 'content.html', 'content.embed', 'content.script'] });
+    expect(native.enableInAppMessages.mock.calls).toEqual([[['content.native', 'content.html', 'content.embed', 'content.script']]]);
+  });
+
+  it('allowCustomScriptsInAppMessages reaches native initialize unchanged', async () => {
+    const native = makeNative();
+    const { default: Joryio } = loadSdk(native);
+    await Joryio.initialize('key', 'host', { allowHtmlJsInAppMessages: true, allowCustomScriptsInAppMessages: true });
+    const cfg = native.initialize.mock.calls[0][2];
+    expect(cfg.allowHtmlJsInAppMessages).toBe(true);
+    expect(cfg.allowCustomScriptsInAppMessages).toBe(true);
+  });
 });
 
 describe('without a native module', () => {
@@ -462,6 +487,59 @@ describe('null and undefined from host code (contract item 19)', () => {
     await expect(Joryio.submitInAppForm('c1', { email: 'a@b.co' })).resolves.toEqual(refused);
     await expect(Joryio.submitInAppForm('c1', { email: 'a@b.co' })).resolves.toEqual(refused);
     expect(native.submitInAppForm.mock.calls).toEqual([['c1', { email: 'a@b.co' }], ['c1', { email: 'a@b.co' }]]);
+  });
+
+  it('playInAppGame hands native the campaign, game and play ids - the native SDK adds the delivery token - and answers the draw on both platforms (D586)', async () => {
+    const draw = { ok: true, playId: 'g123456789', prizeId: 'p15', segment: 3, win: true, code: 'SPIN15' };
+    const native = makeNative({ playInAppGame: jest.fn().mockResolvedValueOnce(JSON.stringify(draw)).mockResolvedValueOnce(draw) });
+    const { default: Joryio } = loadSdk(native);
+    await Joryio.initialize('key', 'host');
+    await expect(Joryio.playInAppGame('c1', 'spin', 'g123456789')).resolves.toEqual(draw);
+    await expect(Joryio.playInAppGame('c1', 'spin', 'g123456789')).resolves.toEqual(draw);
+    expect(native.playInAppGame.mock.calls).toEqual([['c1', 'spin', 'g123456789'], ['c1', 'spin', 'g123456789']]);
+    await expect(Joryio.playInAppGame('c1', '', 'g123456789')).resolves.toEqual({ ok: false, reason: 'unavailable' });
+    expect(native.playInAppGame).toHaveBeenCalledTimes(2);
+  });
+
+  it('placements.game (D586): getPlacements / onPlacementsUpdated declare the app renderer to native only when told, and item.playGame plays through the native item on both platforms', async () => {
+    const draw = { ok: true, playId: 'g123456789', prizeId: 'p15', segment: 3, win: true };
+    const placements = JSON.stringify({
+      home_hero: { placementKey: 'home_hero', isControl: false, emptyBehavior: 'collapse', maxItems: 1, ttlSeconds: 300,
+        items: [{ id: 'camp-1', kind: 'html', data: {}, content: { kind: 'html', html: '<div data-jry-game="spin"></div>' } }] },
+    });
+    const native = makeNative({
+      getPlacements: jest.fn().mockResolvedValue(placements),
+      playPlacementGame: jest.fn().mockResolvedValueOnce(JSON.stringify(draw)).mockResolvedValueOnce(draw),
+    });
+    const { default: Joryio } = loadSdk(native);
+    await Joryio.initialize('key', 'host');
+    const r = await Joryio.getPlacements(['home_hero']);
+    // Not given: the native SDK keeps describing its own <JoryioPlacement> view.
+    expect(native.setPlacementCapabilities).not.toHaveBeenCalled();
+    await Joryio.getPlacements(['home_hero'], { capabilities: ['content.native', 'placements.game'] });
+    Joryio.onPlacementsUpdated(() => {}, { capabilities: [] });
+    await flush();
+    expect(native.setPlacementCapabilities.mock.calls).toEqual([[['content.native', 'placements.game']], [null]]);
+    const item = r.home_hero.items[0];
+    await expect(item.playGame('spin', 'g123456789')).resolves.toEqual(draw);
+    await expect(item.playGame('spin', 'g123456789')).resolves.toEqual(draw);
+    expect(native.playPlacementGame.mock.calls).toEqual([['home_hero', 'camp-1', 'spin', 'g123456789'], ['home_hero', 'camp-1', 'spin', 'g123456789']]);
+    await expect(item.playGame('', 'g123456789')).resolves.toEqual({ ok: false, reason: 'unavailable' });
+    expect(native.playPlacementGame).toHaveBeenCalledTimes(2);
+  });
+
+  it('placements.script (D590): a host renderer declares it to native as is, and an item keeps the server\'s customCode mark', async () => {
+    const placements = JSON.stringify({
+      home_hero: { placementKey: 'home_hero', isControl: false, emptyBehavior: 'collapse', maxItems: 1, ttlSeconds: 300,
+        items: [{ id: 'camp-1', kind: 'html', data: {}, content: { kind: 'html', html: '<script>x()</script>', customCode: true } }] },
+    });
+    const native = makeNative({ getPlacements: jest.fn().mockResolvedValue(placements) });
+    const { default: Joryio } = loadSdk(native);
+    await Joryio.initialize('key', 'host');
+    const r = await Joryio.getPlacements(['home_hero'], { capabilities: ['content.native', 'placements.game', 'placements.script'] });
+    await flush();
+    expect(native.setPlacementCapabilities.mock.calls).toEqual([[['content.native', 'placements.game', 'placements.script']]]);
+    expect(r.home_hero.items[0].content?.customCode).toBe(true);
   });
 
   it('a null callback subscribes nothing and returns a callable unsubscribe', async () => {

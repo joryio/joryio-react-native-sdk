@@ -22,7 +22,7 @@ class JoryioPackage : ReactPackage {
     }
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> {
-        // <JoryioPlacement placementKey="..."/> and <JoryioCardFeed /> (D444).
-        return listOf(JoryioPlacementViewManager(), JoryioCardFeedViewManager())
+        // <JoryioPlacement placementKey="..."/> and <JoryioCardFeed /> (D444), <JoryioPlacementVisibility> (D500).
+        return listOf(JoryioPlacementViewManager(), JoryioCardFeedViewManager(), JoryioPlacementVisibilityViewManager())
     }
 }
