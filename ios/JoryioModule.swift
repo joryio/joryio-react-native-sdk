@@ -848,6 +848,8 @@ class JoryioModule: RCTEventEmitter {
         // The resolved width cap (modal / slideup only); the host draws the
         // message, so it needs the number.
         if let maxWidth = campaign.maxWidth { params["maxWidth"] = maxWidth }
+        // "Tapping outside closes it" - the same field as native.
+        params["backdropDismissible"] = campaign.backdropDismissible
 
       case let .native(native):
         params["kind"] = "native"

@@ -1226,6 +1226,8 @@ class JoryioModule(private val reactContext: ReactApplicationContext) :
                         // The resolved width cap (modal / slideup only); the
                         // host draws the message, so it needs the number.
                         campaign.maxWidth?.let { putInt("maxWidth", it) }
+                        // "Tapping outside closes it" - the same field as native.
+                        putBoolean("backdropDismissible", content.backdropDismissible)
                     }
                     is InAppContent.Native -> {
                         putString("kind", "native")

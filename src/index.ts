@@ -12,7 +12,7 @@ const { JoryioModule } = NativeModules;
  * `X-Joryio-SDK-Wrapper: react-native` (D427), so the dashboard shows the
  * version of THIS package, the one the app upgrades.
  */
-export const SDK_VERSION = '1.5.0-beta.2';
+export const SDK_VERSION = '1.5.0-beta.4';
 
 /**
  * Mirrors the backend's SUBSCRIPTION_CHANNELS and the web SDK. Five, including
@@ -309,6 +309,12 @@ export type InAppMessage = InAppMessageBase &
          * message sized from it can grow but never shrink.
          */
         maxWidth?: number;
+        /**
+         * "Tapping outside closes it": when your renderer draws a dimmed
+         * backdrop (modal, fullscreen), a tap on it closes the message only
+         * when this is true - the same field as native content.
+         */
+        backdropDismissible: boolean;
       }
     | {
         kind: 'native';
